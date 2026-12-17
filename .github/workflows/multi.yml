@@ -1,0 +1,47 @@
+name: Multi17 devab2
+on:
+  push:
+    branches: [bench/multi17-devab2]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        batch: ["u003", "u009", "u015", "u021", "u027", "u033", "u039", "u045", "u051", "u057", "u063", "u069", "u075", "u081", "u087", "u093", "u099", "u105", "u111", "u117", "u123", "u129", "u135", "u141", "u147", "u153", "u159", "u165", "u171", "u177", "u183", "u189", "u195", "u201", "u207", "u213", "u219", "u225", "u231", "u237"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q numpy==2.3.5 shapely==2.1.2 psutil==7.2.2 spyrrow==0.10.0 scipy==1.16.3 threadpoolctl==3.6.0 
+      - name: Unpack
+        env:
+          MVP_ARTIFACT_KEY: ${{ secrets.MVP_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          echo "fc871ae28c9f05f557c2abb3c2905966068221d7e41d00de9055f83e307f63fe  pack.enc" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in pack.enc -pass env:MVP_ARTIFACT_KEY | tar xz
+      - name: Process
+        run: |
+          set -euo pipefail
+          export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+          mkdir out
+          python -u measure.py ${{ matrix.batch }} ${{ github.repository }} ${{ github.run_id }} > out/trace 2>&1
+      - name: Seal
+        if: always()
+        env:
+          MVP_ARTIFACT_KEY: ${{ secrets.MVP_ARTIFACT_KEY }}
+        run: tar czf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:MVP_ARTIFACT_KEY -out result.enc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multi-${{ matrix.batch }}
+          path: result.enc
+          retention-days: 7
