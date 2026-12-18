@@ -1,0 +1,47 @@
+name: Multi17 nestg242
+on:
+  push:
+    branches: [bench/multi17-nestg242]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 42
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        batch: ["n003", "n009", "n015", "n021", "n027", "n033", "n039", "n045", "n051", "n057", "n063", "n069", "n075", "n081", "n087", "n093", "n099", "n105", "n111", "n117", "n123", "n129", "n135", "n141", "n147", "n153", "n159", "n165", "n171", "n177", "n183", "n189", "n195", "n201", "n207", "n213", "n219", "n225", "n231", "n237", "n243", "n249", "n255", "n261", "n267", "n273", "n279", "n285", "n291", "n297", "n303", "n309", "n315", "n321", "n327", "n333", "n339", "n345", "n351", "n357", "n363", "n369", "n375", "n381", "n387", "n393", "n399", "n405", "n411", "n417", "n423", "n429", "n435", "n441", "n447", "n453", "n459", "n465", "n471", "n477"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -q numpy==2.3.5 shapely==2.1.2 psutil==7.2.2 spyrrow==0.10.0 scipy==1.16.3 threadpoolctl==3.6.0 
+      - name: Unpack
+        env:
+          MVP_ARTIFACT_KEY: ${{ secrets.MVP_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          echo "17c9c6b35b2a652346879470f3b8aeffe6d19cc53090494066a5e7b2a313c587  pack.enc" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in pack.enc -pass env:MVP_ARTIFACT_KEY | tar xz
+      - name: Process
+        run: |
+          set -euo pipefail
+          export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+          mkdir out
+          python -u measure_nb.py ${{ matrix.batch }} > out/run.log 2>&1
+      - name: Seal
+        if: always()
+        env:
+          MVP_ARTIFACT_KEY: ${{ secrets.MVP_ARTIFACT_KEY }}
+        run: tar czf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:MVP_ARTIFACT_KEY -out result.enc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multi-${{ matrix.batch }}
+          path: result.enc
+          retention-days: 7
