@@ -1,0 +1,56 @@
+name: Orchestrator rg2-z-vs-v1
+on:
+  push:
+    branches: ["codex/rg2-z-vs-v1"]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 28
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        batch: ["wp22_final_z__rg2_003_rg_blazer_women_M_rotZ_42", "wp22_final_z__rg2_016_rg_field_jacket_S_M_rotZ_42", "wp22_final_z__rg2_026_rg_trousers_dress_r1S2M1L_rotZ_42", "wp22_final_z__rg2_032_rg_dress_shirt_ls_XS_rotZ_42", "wp22_final_z__rg2_043_rg_wide_leg_pants_M_L_rotZ_42", "wp22_final_z__rg2_051_rg_mens_pants_classic_XL_rotZ_42", "wp22_final_z__rg2_060_rg_flare_jeans_r1S2M2L1XL_rotZ_42", "wp22_final_z__rg2_071_fs_skirt_circle_4gore_M_XL_rotZ_42", "wp22_final_z__rg2_083_fs_shirt_dress_M_XL_rotZ_42", "wp22_final_z__rg2_089_up_chair_pads_round_4_pads_rotZ_42"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: python -m pip install -q numpy==2.3.5 shapely==2.1.2 psutil==7.2.2 spyrrow==0.10.0 scipy==1.16.3 threadpoolctl==3.6.0
+      - name: Unpack
+        env:
+          MVP_ARTIFACT_KEY: ${{ secrets.MVP_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          echo "4fcb5b354842241a9f8ef526acd6f3bd6f8a491ff1f9592d04780a4a22933366  pack.enc" | sha256sum -c -
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in pack.enc -pass env:MVP_ARTIFACT_KEY | tar xz
+      - name: Process
+        run: |
+          set -euo pipefail
+          export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+          export GHA_ORCH_CPUS=3
+          export GHA_ORCH_SOLVER_BUDGET_S=300
+          export GHA_ORCH_RUNS_PER_JOB=2
+          export BOLT_ORIENTATION_MODE=Z
+          mkdir -p out
+          test "${GITHUB_RUN_ATTEMPT:-1}" = "1"
+          tr -d '\r' < build_spyrrow_bigjump.sh > _build_bj.sh && bash _build_bj.sh > out/build.log 2>&1 && ln -sfn patched_bigjump patched && PYTHONPATH=patched python -c "import spyrrow; assert hasattr(spyrrow, 'set_tuning')" && python -B -u sweep_pair_runner.py plan.json ${{ matrix.batch }} out > out/process.log 2>&1
+      - name: Seal
+        if: always()
+        env:
+          MVP_ARTIFACT_KEY: ${{ secrets.MVP_ARTIFACT_KEY }}
+        run: |
+          set -euo pipefail
+          mkdir -p out
+          tar czf - out | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -pass env:MVP_ARTIFACT_KEY -out result.enc
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: multi-${{ matrix.batch }}
+          path: result.enc
+          retention-days: 7
